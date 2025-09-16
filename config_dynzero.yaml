@@ -1,0 +1,38 @@
+port: "/dev/ttyUSB0"
+baud: 115200
+
+#飞轮axis
+axis: 1
+
+angle_kp: 350.0
+angle_ki: 0.0
+angle_kd: 0.7
+
+angle_v_kp: 0.5
+angle_v_ki: 0.0
+angle_v_kd: 0.1
+
+flywheel_speed_kp: 0.1 #0.1
+flywheel_speed_ki: 0.45 #0.45
+flywheel_speed_integral_limit: [-400.0, 400.0]
+
+machine_middle_angle_init: -2.4
+bike_turn_scale_deg: 0.06
+angle_rectify_scale: 0.002
+
+servo_center_deg: -5
+servo_range_each_side_deg: 20
+servo_speed_dps: 300.0
+servo_step_deg: 2.0
+
+socket_ip: "192.168.160.153"
+# socket_ports: [12344, 12346]
+socket_ports: []
+
+flywheel_speed_limit: 20.0
+roll_diff_limit: 0.1
+march_velocity: 1.0
+# 新增相机参数
+person_safety_distance: 1.5
+obstacle_safety_distance: 1.0
+visualize: false

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Remote Control of Mission Robot</title>
+    <style>
+        body {
+            font-family: Arial;
+            text-align: center;
+            margin-top: 40px;
+        }
+
+        button {
+            width: 100px;
+            height: 50px;
+            font-size: 18px;
+            margin: 10px;
+        }
+
+        .row {
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Remote Control Interface</h1>
+    <div class="row">
+        <button onmousedown="sendCmd('forward')" ontouchstart="sendCmd('forward')">for(↑)</button>
+    </div>
+    <div class="row">
+        <button onmousedown="sendCmd('left')" onmouseup="sendCmd('stop')" ontouchstart="sendCmd('left')"
+            ontouchend="sendCmd('stop')">left(←)</button>
+        <button onclick="sendCmd('stop')">stop</button>
+        <button onmousedown="sendCmd('right')" onmouseup="sendCmd('stop')" ontouchstart="sendCmd('right')"
+            ontouchend="sendCmd('stop')">right(→)</button>
+    </div>
+    <div class="row">
+        <button onmousedown="sendCmd('backward')" ontouchstart="sendCmd('backward')">back(↓)</button>
+    </div>
+    <script>
+        function sendCmd(action) {
+            fetch('/move', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action })
+            });
+        }
+
+        // 键盘与动作映射
+        const keyMap = {
+            'ArrowUp': { down: 'forward', up: 'stop' },
+            'ArrowDown': { down: 'backward', up: 'stop' },
+            'ArrowLeft': { down: 'left', up: 'stop' },
+            'ArrowRight': { down: 'right', up: 'stop' }
+        };
+        let pressed = {};
+        document.addEventListener('keydown', function (e) {
+            if (keyMap[e.key] && !pressed[e.key]) {
+                sendCmd(keyMap[e.key].down);
+                pressed[e.key] = true;
+            }
+        });
+        document.addEventListener('keyup', function (e) {
+            if (keyMap[e.key]) {
+                sendCmd(keyMap[e.key].up);
+                pressed[e.key] = false;
+            }
+        });
+    </script>
+</body>
+
+</html>
