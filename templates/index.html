@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <title>Remote Control of Mission Robot</title>
+    <title>Auto Bike Remote Control</title>
     <style>
         body {
             font-family: Arial;
@@ -25,16 +25,16 @@
 </head>
 
 <body>
-    <h1>Remote Control Interface</h1>
+    <h1>Remote Control</h1>
     <div class="row">
         <button onmousedown="sendCmd('forward')" ontouchstart="sendCmd('forward')">for(↑)</button>
     </div>
     <div class="row">
-        <button onmousedown="sendCmd('left')" onmouseup="sendCmd('stop')" ontouchstart="sendCmd('left')"
-            ontouchend="sendCmd('stop')">left(←)</button>
+        <button onmousedown="sendCmd('left')" onmouseup="sendCmd('')" ontouchstart="sendCmd('left')"
+            ontouchend="sendCmd('')">left(←)</button>
         <button onclick="sendCmd('stop')">stop</button>
-        <button onmousedown="sendCmd('right')" onmouseup="sendCmd('stop')" ontouchstart="sendCmd('right')"
-            ontouchend="sendCmd('stop')">right(→)</button>
+        <button onmousedown="sendCmd('right')" onmouseup="sendCmd('')" ontouchstart="sendCmd('right')"
+            ontouchend="sendCmd('')">right(→)</button>
     </div>
     <div class="row">
         <button onmousedown="sendCmd('backward')" ontouchstart="sendCmd('backward')">back(↓)</button>
@@ -52,8 +52,8 @@
         const keyMap = {
             'ArrowUp': { down: 'forward', up: 'stop' },
             'ArrowDown': { down: 'backward', up: 'stop' },
-            'ArrowLeft': { down: 'left', up: 'stop' },
-            'ArrowRight': { down: 'right', up: 'stop' }
+            'ArrowLeft': { down: 'left' },
+            'ArrowRight': { down: 'right' }
         };
         let pressed = {};
         document.addEventListener('keydown', function (e) {

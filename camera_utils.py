@@ -224,6 +224,23 @@ class CameraAI:
             # If all checks pass, it's safe
             return True, "路径安全"
 
+    #新增is_back方法
+    def is_back(self, person_back_dist: float = 1.0) -> bool:
++        """
++        检测是否需要执行“后退”动作：
++        若任意检测到的 person 距离小于 person_back_dist，则返回 True，否则 False。
++        :param person_back_dist: 触发后退的距离阈值(米)
++        :return: bool -> True 需要后退 / False 不需要
++        """
++        with self._lock:
++            if self._latest_depth_frame is None:
++                return False
++            for person in self._latest_detections:
++                dist = person.get('distance_m', 0.0)
++                if 0.01 < dist < person_back_dist:
++                    return True
++            return False
+
     def _initialize_npu(self) -> bool:
         """Initializes ACL resources and loads the NPU model."""
         print("🧠 Initializing NPU resources and loading OM model...")

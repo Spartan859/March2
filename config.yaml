@@ -4,22 +4,24 @@ baud: 115200
 #飞轮axis
 axis: 1
 
-angle_kp: 350.0
+angle_kp: 350.0 #350
 angle_ki: 0.0
-angle_kd: 0.7
+angle_kd: 0.7 #0.7
 
-angle_v_kp: 0.5
+angle_v_kp: 0.5 #0.5
 angle_v_ki: 0.0
 angle_v_kd: 0.1
 
 flywheel_speed_kp: 0.1 #0.1
 flywheel_speed_ki: 0.45 #0.45
 
-angle_target_base: -2.66
+angle_target_base: -1.9
 
-socket_ip: "192.168.160.153"
-#socket_ports: [12344, 12346]
+socket_ip: "192.168.166.153"
+socket_ports: [12344, 12346]
 
-max_torque: 20.0
+max_torque: 25.0
 roll_diff_limit: 0.1
+
 march_velocity: 1.0
+drive_accel: 2.0

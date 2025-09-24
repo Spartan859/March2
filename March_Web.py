@@ -90,7 +90,7 @@ class BalanceCtrl:
         self.march_velocity = march_velocity
         self.simulate = False
         self.servo = Servo(SERVO_PIN)
-        self.servo.set_angle(-15)  # 初始位置
+        self.servo.set_angle(-5)  # 初始位置
 
         # IMU receive bookkeeping
         self.last_eul = (0.0, 0.0, 0.0)
@@ -255,7 +255,7 @@ class BalanceCtrl:
         error = current_speed - target_speed
         self.flywheel_speed_integral += error
         # 积分限幅
-        self.flywheel_speed_integral = max(-200.0, min(200.0, self.flywheel_speed_integral))
+        self.flywheel_speed_integral = max(-400.0, min(400.0, self.flywheel_speed_integral))
         
         # 注意 task.c 中对 kp 和 ki 的缩放
         output = error * (self.flywheel_speed_kp / 10.0) + self.flywheel_speed_integral * (self.flywheel_speed_ki / 1000.0)

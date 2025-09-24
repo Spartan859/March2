@@ -22,6 +22,7 @@ class BalanceCtrlDyn:
                  serial_port: str = 'COM12',
                  baud: int = 115200,
                  axis_drive_index: int = 0,
+                 drive_accel: float = 0.5,
                  axis_flywheel_index: int = 1,
                  # 角度环 (外环)
                  angle_kp: float = -7.6,
@@ -38,16 +39,18 @@ class BalanceCtrlDyn:
                  flywheel_speed_ki: float = -0.6,
                  flywheel_speed_integral_limit: list[float] = [-200.0, 200.0],
                  flywheel_speed_limit: float = 5.0,
+                 flywheel_accel_limit: float = 5.0,
                  roll_diff_limit: float = 0.03,
                  # 舵机几何参数
                  servo_center_deg: float = -10.0,
+                 servo_middle_range: float = 2.0,
                  servo_range_each_side_deg: float = 20.0,
                  servo_speed_dps: float = 30.0,  # 舵机转动速度，单位度/秒
                  servo_step_deg: float = 5.0,
                  # 转向-倾角偏置比例（单位：目标倾角度/舵机角度）
                  bike_turn_scale_deg: float = 0.06,
                  # 速度自适应（动态零点）参数
-                 angle_rectify_scale: float = 0.002,       # 每次修正量 = current_speed * 该系数
+                 bike_speed_scale_deg: float = 0.002,       # 每次修正量 = current_speed * 该系数
                  middle_angle_rectify_time_ms: int = 100,  # 每隔多少毫秒修正一次
                  middle_angle_recitfy_limit_deg: float = 3.0,  # 基准角的总限幅 ±deg
                  # 网络
@@ -57,6 +60,7 @@ class BalanceCtrlDyn:
         self.port = serial_port
         self.baud = baud
         self.axis_drive_index = axis_drive_index
+        self.drive_accel = drive_accel
         self.axis_flywheel_index = axis_flywheel_index
         self.parser = ImuParser()
 
@@ -87,16 +91,15 @@ class BalanceCtrlDyn:
         self.flywheel_speed_limit = flywheel_speed_limit
 
         # 动态零点（机器中值角）
-        self.machine_middle_angle_init = float(machine_middle_angle_init)
         self.machine_middle_angle = float(machine_middle_angle_init)
         self.middle_angle_recitfy_limit_deg = float(middle_angle_recitfy_limit_deg)
-        self.angle_rectify_scale = float(angle_rectify_scale)
-        self.middle_angle_rectify_time_ms = int(middle_angle_rectify_time_ms)
+        self.bike_speed_scale_deg = float(bike_speed_scale_deg)
         self._last_rectify_ts = 0.0
 
         # 舵机与转向-倾角偏置
         self.bike_turn_scale_deg = float(bike_turn_scale_deg)
         self.servo_center_deg = float(servo_center_deg)
+        self.servo_middle_range = float(servo_middle_range)
         self.servo_range_each_side_deg = float(servo_range_each_side_deg)
         self.servo_min_deg = self.servo_center_deg - self.servo_range_each_side_deg
         self.servo_max_deg = self.servo_center_deg + self.servo_range_each_side_deg
@@ -129,7 +132,7 @@ class BalanceCtrlDyn:
         # 可选 Socket（示例保留接口，不在本文件发送）
         self.socket_ip = socket_ip
         self.socket_ports = socket_ports if socket_ports is not None else []
- 
+        self.flywheel_accel_limit = flywheel_accel_limit
 
     # ---------------------------- ODrive ----------------------------
     def connect_odrive(self, timeout: float = 10.0):
@@ -182,7 +185,7 @@ class BalanceCtrlDyn:
                         break
                     time.sleep(0.5)
 
-            from odrive.enums import AxisState, ControlMode
+            from odrive.enums import AxisState, ControlMode, InputMode
             # 尝试进入闭环速度控制
             try:
                 self.axis_flywheel.requested_state = AxisState.CLOSED_LOOP_CONTROL
@@ -190,6 +193,8 @@ class BalanceCtrlDyn:
                 time.sleep(0.5)
                 self.axis_flywheel.controller.config.control_mode = ControlMode.VELOCITY_CONTROL
                 self.axis_drive.controller.config.control_mode = ControlMode.VELOCITY_CONTROL
+                self.axis_drive.controller.config.vel_ramp_rate = self.drive_accel
+                self.axis_drive.controller.config.input_mode = InputMode.VEL_RAMP
                 time.sleep(0.5)
             except Exception:
                 pass
@@ -202,20 +207,21 @@ class BalanceCtrlDyn:
     # ---------------------------- 舵机控制 ----------------------------
     def steer_set(self, angle_deg: float):
         angle_deg = max(self.servo_min_deg, min(self.servo_max_deg, angle_deg))
+        # self.servo.set_angle_with_speed_limit(angle_deg, speed_dps=self.servo_speed_dps)
         self.servo.set_angle_with_speed_limit(angle_deg, speed_dps=self.servo_speed_dps)
 
     def steer_center(self):
-        self.steer_set(self.servo_center_deg)
+        self.steer_set(self.servo_center_deg, speed_dps=self.servo_speed_dps)
 
     def steer_left(self):
         target = self.servo.current_angle + self.servo_step_deg
-        # self.servo.set_angle_with_speed_limit(target, speed_dps=self.servo_speed_dps)
-        self.servo.set_angle(target)
+        self.servo.set_angle_with_speed_limit(target, speed_dps=self.servo_speed_dps)
+        # self.servo.set_angle(target)
 
     def steer_right(self):
         target = self.servo.current_angle - self.servo_step_deg
-        # self.servo.set_angle_with_speed_limit(target, speed_dps=self.servo_speed_dps)
-        self.servo.set_angle(target)
+        self.servo.set_angle_with_speed_limit(target, speed_dps=self.servo_speed_dps)
+        # self.servo.set_angle(target)
 
     # ---------------------------- 线程控制 ----------------------------
     def start(self):
@@ -226,6 +232,7 @@ class BalanceCtrlDyn:
         print("Press Ctrl+C to exit.")
 
     def stop(self):
+        self.servo.cleanup()
         self.stop_event.set()
         try:
             if not self.simulate and self.axis_flywheel is not None:
@@ -294,13 +301,13 @@ class BalanceCtrlDyn:
         target_speed = 0.0
         error = current_speed - target_speed
         self.flywheel_speed_integral += error
-        # self.flywheel_speed_integral = max(-200.0, min(200.0, self.flywheel_speed_integral))
+        #self.flywheel_speed_integral = max(-300.0, min(300.0, self.flywheel_speed_integral))
         self.flywheel_speed_integral = clamp(self.flywheel_speed_integral, self.flywheel_speed_integral_limit[0], self.flywheel_speed_integral_limit[1])
         # print("self.flywheel_speed_integral:", self.flywheel_speed_integral)
         return error * (self.flywheel_speed_kp / 10.0) + self.flywheel_speed_integral * (self.flywheel_speed_ki / 1000.0)
 
     def _read_drive_speed(self) -> float:
-        # 若有驱动轮编码器速度，可用于动态零点速度漂移；单位不严格，按比例调 angle_rectify_scale。
+        # 若有驱动轮编码器速度，可用于动态零点速度漂移；单位不严格，按比例调 bike_speed_scale_deg。
         if not self.simulate and self.axis_drive is not None:
             try:
                 return float(self.axis_drive.encoder.vel_estimate)
@@ -308,26 +315,14 @@ class BalanceCtrlDyn:
                 return 0.0
         return 0.0
 
-    # def _update_dynamic_middle_angle(self, now_ts: float, current_speed: float):
-    #     if self.middle_angle_rectify_time_ms <= 0:
-    #         return
-    #     if (now_ts - self._last_rectify_ts) * 1000.0 >= self.middle_angle_rectify_time_ms:
-    #         dynamic_roll_change = current_speed * self.angle_rectify_scale
-    #         self.machine_middle_angle += dynamic_roll_change
-    #         hi = self.machine_middle_angle_init + self.middle_angle_recitfy_limit_deg
-    #         lo = self.machine_middle_angle_init - self.middle_angle_recitfy_limit_deg
-    #         if self.machine_middle_angle > hi:
-    #             self.machine_middle_angle = hi
-    #         elif self.machine_middle_angle < lo:
-    #             self.machine_middle_angle = lo
-    #         self._last_rectify_ts = now_ts
-
     def _control_loop(self):
         loop_counter = 0
         pwm_accel = 0.0   # 飞轮速度校正量（慢环）
         pwm_x = 0.0       # 角速度目标（中环）
         loop_interval = 0.002  # 2ms，约 500Hz
         turn_bias = 0.0  # 转向-倾角偏置
+        speed_bias = 0.0 # 速度-倾角偏置
+        last_vel = 0.0
 
         while not self.stop_event.is_set():
             t_start = time.time()
@@ -346,13 +341,27 @@ class BalanceCtrlDyn:
             roll_angle = float(self.last_eul[1])  # deg
             roll_gyro = float(self.last_gyr[0])   # deg/s（或近似值）
             steer_angle = float(self.servo.current_angle)
-
-            if loop_counter % 80 == 0:
+            if loop_counter % 50 == 0:
+                if not (self.servo._move_thread and self.servo._move_thread.is_alive()):
+                    self.servo.set_angle(steer_angle+3,update_current_angle=False)
+            if loop_counter % 50 == 20:
+                if not (self.servo._move_thread and self.servo._move_thread.is_alive()):
+                    self.servo.set_angle(steer_angle,update_current_angle=False)
+            
+            if loop_counter % 20 == 0:
                 # 速度自适应：漂移机器中值角 + 限幅
-                #current_speed = self._read_drive_speed()
-                #self._update_dynamic_middle_angle(time.time(), current_speed)
-
-                # 转向偏置：舵机角相对中心角的偏差 * 比例
+                current_speed = abs(self._read_drive_speed())
+                
+                speed_bias_direction = 0.0
+                if abs(steer_angle - self.servo_center_deg) < self.servo_middle_range:
+                    # 靠近中值时，速度偏置为零
+                    speed_bias_direction = 0.0
+                elif steer_angle > self.servo_center_deg:
+                    speed_bias_direction = -1.0
+                else:
+                    speed_bias_direction = 1.0
+                    
+                speed_bias = current_speed * current_speed * self.bike_speed_scale_deg * speed_bias_direction
                 turn_bias = (steer_angle - self.servo_center_deg) * self.bike_turn_scale_deg
 
             # 1) 飞轮零速校正（慢环，约 160ms）
@@ -368,22 +377,30 @@ class BalanceCtrlDyn:
             # 2) 角度环（中环，约 30ms）
             if loop_counter % 15 == 0:
                 # 动态零点：机器中值角 + 转向偏置 + 慢环校正
-                dynamic_zero = self.machine_middle_angle + turn_bias + pwm_accel
-                print(f"steer_angle={steer_angle:>3.1f}, roll={roll_angle:>6.2f}°, dynamic_zero={dynamic_zero:>6.2f}°, target_vel={final_flywheel_speed:>6.2f}, flywheel_si={self.flywheel_speed_integral:>6.2f}", end='\r') 
-                    # print(f"steer_angle={steer_angle},roll={roll_angle:>6.2f}°, zero={self.machine_middle_angle:>6.2f}°, dynamic_zero={dynamic_zero:>6.2f}°, target_vel={final_flywheel_speed:>5.2f} turns/s", end='\r')
+                dynamic_zero = self.machine_middle_angle + turn_bias + speed_bias + pwm_accel
+                dynamic_zero = clamp(dynamic_zero,
+                                     self.machine_middle_angle - self.middle_angle_recitfy_limit_deg,
+                                     self.machine_middle_angle + self.middle_angle_recitfy_limit_deg)
+
+                print(f"steer={steer_angle:>3.1f}, roll={roll_angle:>6.2f}°, dy_zero={dynamic_zero:>4.2f}°, spd_bias={speed_bias:>6.4f}, tgt_vel={final_flywheel_speed:>6.2f}, fw_s={self.flywheel_speed_integral:>5.1f}", end='\r')
+                # print(f"steer_angle={steer_angle:>3.1f}, roll={roll_angle:>6.2f}°, dynamic_zero={dynamic_zero:>6.2f}°, speed_bias={speed_bias:>6.4f}, target_vel={final_flywheel_speed:>6.2f}, flywheel_si={self.flywheel_speed_integral:>6.2f}", end='\r')
+
                 pwm_x = self._angle_pid(roll_angle, dynamic_zero, roll_gyro)
 
             # 3) 角速度环（快环，每周期）
             final_flywheel_speed = self._angular_velocity_pid(roll_gyro, pwm_x)
             # final_flywheel_speed = max(-self.flywheel_speed_limit, min(self.flywheel_speed_limit, final_flywheel_speed))
             final_flywheel_speed = clamp(final_flywheel_speed, -self.flywheel_speed_limit, self.flywheel_speed_limit)
+            final_flywheel_speed = clamp(final_flywheel_speed, last_vel - self.flywheel_accel_limit, last_vel + self.flywheel_accel_limit)  # 限制加减速度
+            last_vel = final_flywheel_speed
 
             # 安全：偏差过大，清积分并停转
-            if abs(roll_angle - self.machine_middle_angle) > 15.0:
+            if abs(roll_angle - self.machine_middle_angle) > 3.0:
                 final_flywheel_speed = 0.0
                 self.angle_integral = 0.0
                 self.angle_v_integral = 0.0
                 self.flywheel_speed_integral = 0.0
+                self.set_stop()
 
             # 写入飞轮
             if self.simulate or self.axis_flywheel is None:
@@ -429,6 +446,9 @@ class BalanceCtrlDyn:
     def set_stop(self):
         if self.axis_drive: 
             try:
+                # current_speed = self._read_drive_speed()
+                # self.axis_drive.controller.input_vel = current_speed/2
+                # time.sleep(1.0)
                 self.axis_drive.controller.input_vel = 0.0
             except Exception:
                 pass
@@ -459,29 +479,6 @@ def move():
         ctrl.steer_right()
     return jsonify(status="ok")
 
-@app.route('/steer', methods=['POST'])
-def steer():
-    if not ctrl:
-        return jsonify(status="error", message="控制器未初始化"), 500
-    data = request.json or {}
-    action = data.get('action')
-    if action == 'center':
-        ctrl.steer_center()
-    elif action == 'left':
-        ctrl.steer_left()
-    elif action == 'right':
-        ctrl.steer_right()
-    elif action == 'angle':
-        try:
-            ang = float(data.get('value'))
-            ctrl.steer_set(ang)
-        except Exception:
-            return jsonify(status="error", message="角度参数错误"), 400
-    else:
-        return jsonify(status="error", message="未知动作"), 400
-    return jsonify(status="ok")
-
-
 def main():
     global ctrl
 
@@ -506,8 +503,7 @@ def main():
         # 动态零点
         "machine_middle_angle_init": -2.11,
         "bike_turn_scale_deg": 0.06,
-        "angle_rectify_scale": 0.002,
-        "middle_angle_rectify_time_ms": 100,
+        "bike_speed_scale_deg": 0.002,
         "middle_angle_recitfy_limit_deg": 3.0,
         # 舵机
         "servo_center_deg": -10.0,
@@ -515,8 +511,10 @@ def main():
         "servo_speed_dps": 30.0,  # 舵机转动速度，单位度/秒
         # 其他
         "flywheel_speed_limit": 20.0,
+        "flywheel_accel_limit": 5.0,
         "roll_diff_limit": 0.1,
         "march_velocity": 1.0,
+        "drive_accel": 0.5
     }
 
     cfg_path = os.path.join(os.path.dirname(__file__), "config_dynzero.yaml")
@@ -533,20 +531,21 @@ def main():
     ctrl = BalanceCtrlDyn(
         serial_port=cfg["port"], baud=cfg["baud"],
         axis_drive_index=cfg["axis_drive_index"], axis_flywheel_index=cfg["axis_flywheel_index"],
+        drive_accel=cfg["drive_accel"],
         angle_kp=cfg["angle_kp"], angle_ki=cfg["angle_ki"], angle_kd=cfg["angle_kd"],
         angle_v_kp=cfg["angle_v_kp"], angle_v_ki=cfg["angle_v_ki"], angle_v_kd=cfg["angle_v_kd"],
         flywheel_speed_kp=cfg["flywheel_speed_kp"], flywheel_speed_ki=cfg["flywheel_speed_ki"],
         flywheel_speed_integral_limit=cfg["flywheel_speed_integral_limit"],
         machine_middle_angle_init=cfg["machine_middle_angle_init"],
         bike_turn_scale_deg=cfg["bike_turn_scale_deg"],
-        angle_rectify_scale=cfg["angle_rectify_scale"],
-        middle_angle_rectify_time_ms=cfg["middle_angle_rectify_time_ms"],
+        bike_speed_scale_deg=cfg["bike_speed_scale_deg"],
         middle_angle_recitfy_limit_deg=cfg["middle_angle_recitfy_limit_deg"],
         servo_center_deg=cfg["servo_center_deg"],
         servo_range_each_side_deg=cfg["servo_range_each_side_deg"],
         servo_speed_dps=cfg["servo_speed_dps"],
         servo_step_deg=cfg["servo_step_deg"],
         flywheel_speed_limit=cfg["flywheel_speed_limit"],
+        flywheel_accel_limit=cfg["flywheel_accel_limit"],
         roll_diff_limit=cfg["roll_diff_limit"],
         march_velocity=cfg["march_velocity"],
         socket_ip=cfg["socket_ip"], socket_ports=cfg["socket_ports"]
